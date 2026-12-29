@@ -1,3 +1,4 @@
+
 package com.jarvis.assistant.ui.settings
 
 import androidx.compose.foundation.background
@@ -30,17 +31,16 @@ import com.jarvis.assistant.service.JarvisAccessibilityService
 import com.jarvis.assistant.ui.theme.JarvisTypography
 import com.jarvis.assistant.ui.theme.LocalJarvisPalette
 
-/**
- * Full-screen left-aligned monochrome settings with exactly 5 rows separated by 1 px hairlines.
- */
 @Composable
 fun SettingsScreen(
     maskedApiKey: String,
+    maskedElevenLabsApiKey: String,
     selectedVoice: String,
     wakeWordEnabled: Boolean,
     isDarkTheme: Boolean,
     onBack: () -> Unit,
     onOpenApiKey: () -> Unit,
+    onOpenElevenLabsApiKey: () -> Unit,
     onOpenVoicePicker: () -> Unit,
     onToggleWakeWord: (Boolean) -> Unit,
     onToggleTheme: (Boolean) -> Unit,
@@ -60,8 +60,12 @@ fun SettingsScreen(
                 accessibilityOn = JarvisAccessibilityService.isEnabled(context)
             }
         }
+
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     Column(
@@ -71,36 +75,55 @@ fun SettingsScreen(
             .safeDrawingPadding()
             .padding(horizontal = 24.dp, vertical = 12.dp)
     ) {
-        SettingsTopBar(title = "settings", backLabel = "done", onBack = onBack)
+        SettingsTopBar(
+            title = "settings",
+            backLabel = "done",
+            onBack = onBack
+        )
 
         Spacer(modifier = Modifier.height(24.dp))
 
         HairlineDivider()
 
-        // Row 1 - api key
+        // Gemini API Key
         SettingsActionRow(
-            label = "api key",
+            label = "gemini api key",
             value = maskedApiKey,
             onClick = onOpenApiKey
         )
+
         HairlineDivider()
 
-        // Row 2 - voice
+        // ElevenLabs API Key
+        SettingsActionRow(
+            label = "elevenlabs api key",
+            value = maskedElevenLabsApiKey,
+            onClick = onOpenElevenLabsApiKey
+        )
+
+        HairlineDivider()
+
+        // Voice
         SettingsActionRow(
             label = "voice",
             value = selectedVoice.lowercase(),
             onClick = onOpenVoicePicker
         )
+
         HairlineDivider()
 
-        // Row 3 - wake word
+        // Wake word
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = remember {
+                        MutableInteractionSource()
+                    },
                     indication = null
-                ) { onToggleWakeWord(!wakeWordEnabled) }
+                ) {
+                    onToggleWakeWord(!wakeWordEnabled)
+                }
                 .padding(vertical = 22.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -110,27 +133,33 @@ fun SettingsScreen(
                 style = JarvisTypography.bodyLight,
                 color = palette.primary
             )
+
             MonochromeSwitch(
                 checked = wakeWordEnabled,
                 onCheckedChange = onToggleWakeWord
             )
         }
+
         HairlineDivider()
 
-        // Row 4 - theme
+        // Theme
         SettingsActionRow(
             label = "theme",
             value = if (isDarkTheme) "black" else "white",
-            onClick = { onToggleTheme(!isDarkTheme) }
+            onClick = {
+                onToggleTheme(!isDarkTheme)
+            }
         )
+
         HairlineDivider()
 
-        // Row 5 - phone control
+        // Phone control
         SettingsActionRow(
             label = "phone control",
             value = if (accessibilityOn) "on" else "off",
             onClick = onOpenPhoneControlExplainer
         )
+
         HairlineDivider()
     }
 }
@@ -142,11 +171,14 @@ private fun SettingsActionRow(
     onClick: () -> Unit
 ) {
     val palette = LocalJarvisPalette.current
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = remember {
+                    MutableInteractionSource()
+                },
                 indication = null,
                 onClick = onClick
             )
@@ -159,6 +191,7 @@ private fun SettingsActionRow(
             style = JarvisTypography.bodyLight,
             color = palette.primary
         )
+
         Text(
             text = value,
             style = JarvisTypography.statusMono,
