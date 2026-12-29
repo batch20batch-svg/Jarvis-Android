@@ -1,6 +1,4 @@
 
- 
-
 package com.jarvis.assistant.data
 
 import android.content.Context
@@ -132,10 +130,7 @@ class JarvisPreferences(context: Context) {
             JarvisConstants.DEFAULT_VOICE
         )
 
-        return if (
-            saved != null &&
-            saved in JarvisConstants.ALL_VOICES
-        ) {
+        return if (saved != null && isSupportedVoice(saved)) {
             saved
         } else {
             JarvisConstants.DEFAULT_VOICE
@@ -143,13 +138,25 @@ class JarvisPreferences(context: Context) {
     }
 
     fun setVoice(voiceName: String) {
-        if (voiceName !in JarvisConstants.ALL_VOICES) return
+        if (!isSupportedVoice(voiceName)) return
 
         prefs.edit()
             .putString(KEY_VOICE, voiceName)
             .apply()
 
         _voiceFlow.value = voiceName
+    }
+
+    private fun isSupportedVoice(voiceName: String): Boolean {
+        val isGeminiVoice =
+            voiceName in JarvisConstants.ALL_VOICES
+
+        val isElevenLabsVoice =
+            JarvisConstants.ELEVENLABS_VOICES.any {
+                it.second == voiceName
+            }
+
+        return isGeminiVoice || isElevenLabsVoice
     }
 
     // Other settings
