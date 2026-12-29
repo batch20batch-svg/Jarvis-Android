@@ -1,3 +1,6 @@
+
+ 
+
 package com.jarvis.assistant.data
 
 import android.content.Context
@@ -9,7 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Manages user settings and stores the Gemini API key exclusively in EncryptedSharedPreferences.
+ * Manages user settings and securely stores API keys.
  */
 class JarvisPreferences(context: Context) {
 
@@ -19,6 +22,7 @@ class JarvisPreferences(context: Context) {
         val masterKey = MasterKey.Builder(appContext)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
+
         EncryptedSharedPreferences.create(
             appContext,
             SECURE_PREFS_NAME,
@@ -29,32 +33,59 @@ class JarvisPreferences(context: Context) {
     }
 
     private val prefs: SharedPreferences =
-        appContext.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(
+            SETTINGS_PREFS_NAME,
+            Context.MODE_PRIVATE
+        )
 
-    private val _maskedApiKeyFlow = MutableStateFlow(computeMaskedKey())
-    val maskedApiKeyFlow: StateFlow<String> = _maskedApiKeyFlow.asStateFlow()
+    private val _maskedApiKeyFlow =
+        MutableStateFlow(computeMaskedKey(KEY_API_KEY))
 
-    private val _hasApiKeyFlow = MutableStateFlow(!getApiKey().isNullOrBlank())
-    val hasApiKeyFlow: StateFlow<Boolean> = _hasApiKeyFlow.asStateFlow()
+    val maskedApiKeyFlow: StateFlow<String> =
+        _maskedApiKeyFlow.asStateFlow()
+
+    private val _hasApiKeyFlow =
+        MutableStateFlow(!getApiKey().isNullOrBlank())
+
+    val hasApiKeyFlow: StateFlow<Boolean> =
+        _hasApiKeyFlow.asStateFlow()
+
+    private val _maskedElevenLabsApiKeyFlow =
+        MutableStateFlow(computeMaskedKey(KEY_ELEVENLABS_API_KEY))
+
+    val maskedElevenLabsApiKeyFlow: StateFlow<String> =
+        _maskedElevenLabsApiKeyFlow.asStateFlow()
+
+    private val _hasElevenLabsApiKeyFlow =
+        MutableStateFlow(!getElevenLabsApiKey().isNullOrBlank())
+
+    val hasElevenLabsApiKeyFlow: StateFlow<Boolean> =
+        _hasElevenLabsApiKeyFlow.asStateFlow()
 
     private val _voiceFlow = MutableStateFlow(getVoice())
     val voiceFlow: StateFlow<String> = _voiceFlow.asStateFlow()
 
-    private val _wakeWordEnabledFlow = MutableStateFlow(isWakeWordEnabled())
-    val wakeWordEnabledFlow: StateFlow<Boolean> = _wakeWordEnabledFlow.asStateFlow()
+    private val _wakeWordEnabledFlow =
+        MutableStateFlow(isWakeWordEnabled())
 
-    private val _isDarkThemeFlow = MutableStateFlow(isDarkTheme())
-    val isDarkThemeFlow: StateFlow<Boolean> = _isDarkThemeFlow.asStateFlow()
+    val wakeWordEnabledFlow: StateFlow<Boolean> =
+        _wakeWordEnabledFlow.asStateFlow()
 
-    fun getApiKey(): String? = securePrefs.getString(KEY_API_KEY, null)?.trim()?.ifBlank { null }
+    private val _isDarkThemeFlow =
+        MutableStateFlow(isDarkTheme())
+
+    val isDarkThemeFlow: StateFlow<Boolean> =
+        _isDarkThemeFlow.asStateFlow()
+
+    // Gemini API Key
+
+    fun getApiKey(): String? =
+        securePrefs.getString(KEY_API_KEY, null)
+            ?.trim()
+            ?.ifBlank { null }
 
     fun setApiKey(rawKey: String) {
-        val cleaned = rawKey.trim()
-        if (cleaned.isEmpty()) {
-            clearApiKey()
-            return
-        }
-        securePrefs.edit().putString(KEY_API_KEY, cleaned).apply()
+        saveSecureKey(KEY_API_KEY, rawKey)
         refreshKeyFlows()
     }
 
@@ -63,9 +94,48 @@ class JarvisPreferences(context: Context) {
         refreshKeyFlows()
     }
 
+    // ElevenLabs API Key
+
+    fun getElevenLabsApiKey(): String? =
+        securePrefs.getString(KEY_ELEVENLABS_API_KEY, null)
+            ?.trim()
+            ?.ifBlank { null }
+
+    fun setElevenLabsApiKey(rawKey: String) {
+        saveSecureKey(KEY_ELEVENLABS_API_KEY, rawKey)
+        refreshElevenLabsKeyFlows()
+    }
+
+    fun clearElevenLabsApiKey() {
+        securePrefs.edit()
+            .remove(KEY_ELEVENLABS_API_KEY)
+            .apply()
+
+        refreshElevenLabsKeyFlows()
+    }
+
+    private fun saveSecureKey(storageKey: String, rawKey: String) {
+        val cleaned = rawKey.trim()
+
+        if (cleaned.isEmpty()) {
+            securePrefs.edit().remove(storageKey).apply()
+        } else {
+            securePrefs.edit().putString(storageKey, cleaned).apply()
+        }
+    }
+
+    // Voice settings
+
     fun getVoice(): String {
-        val saved = prefs.getString(KEY_VOICE, JarvisConstants.DEFAULT_VOICE)
-        return if (saved != null && saved in JarvisConstants.ALL_VOICES) {
+        val saved = prefs.getString(
+            KEY_VOICE,
+            JarvisConstants.DEFAULT_VOICE
+        )
+
+        return if (
+            saved != null &&
+            saved in JarvisConstants.ALL_VOICES
+        ) {
             saved
         } else {
             JarvisConstants.DEFAULT_VOICE
@@ -74,41 +144,77 @@ class JarvisPreferences(context: Context) {
 
     fun setVoice(voiceName: String) {
         if (voiceName !in JarvisConstants.ALL_VOICES) return
-        prefs.edit().putString(KEY_VOICE, voiceName).apply()
+
+        prefs.edit()
+            .putString(KEY_VOICE, voiceName)
+            .apply()
+
         _voiceFlow.value = voiceName
     }
 
-    fun isWakeWordEnabled(): Boolean = prefs.getBoolean(KEY_WAKE_WORD, true)
+    // Other settings
+
+    fun isWakeWordEnabled(): Boolean =
+        prefs.getBoolean(KEY_WAKE_WORD, true)
 
     fun setWakeWordEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_WAKE_WORD, enabled).apply()
+        prefs.edit()
+            .putBoolean(KEY_WAKE_WORD, enabled)
+            .apply()
+
         _wakeWordEnabledFlow.value = enabled
     }
 
-    fun isDarkTheme(): Boolean = prefs.getBoolean(KEY_DARK_THEME, true)
+    fun isDarkTheme(): Boolean =
+        prefs.getBoolean(KEY_DARK_THEME, true)
 
     fun setDarkTheme(isDark: Boolean) {
-        prefs.edit().putBoolean(KEY_DARK_THEME, isDark).apply()
+        prefs.edit()
+            .putBoolean(KEY_DARK_THEME, isDark)
+            .apply()
+
         _isDarkThemeFlow.value = isDark
     }
 
-    fun getUserName(): String = prefs.getString(KEY_USER_NAME, "")?.trim().orEmpty()
+    fun getUserName(): String =
+        prefs.getString(KEY_USER_NAME, "")?.trim().orEmpty()
 
-    fun getLanguage(): String = prefs.getString(KEY_LANGUAGE, "auto")?.trim().orEmpty().ifBlank { "auto" }
+    fun getLanguage(): String =
+        prefs.getString(KEY_LANGUAGE, "auto")
+            ?.trim()
+            .orEmpty()
+            .ifBlank { "auto" }
 
-    fun hasShownBatteryPrompt(): Boolean = prefs.getBoolean(KEY_BATTERY_PROMPT_SHOWN, false)
+    fun hasShownBatteryPrompt(): Boolean =
+        prefs.getBoolean(KEY_BATTERY_PROMPT_SHOWN, false)
 
     fun markBatteryPromptShown() {
-        prefs.edit().putBoolean(KEY_BATTERY_PROMPT_SHOWN, true).apply()
+        prefs.edit()
+            .putBoolean(KEY_BATTERY_PROMPT_SHOWN, true)
+            .apply()
     }
 
+    // Key status helpers
+
     private fun refreshKeyFlows() {
-        _maskedApiKeyFlow.value = computeMaskedKey()
+        _maskedApiKeyFlow.value = computeMaskedKey(KEY_API_KEY)
         _hasApiKeyFlow.value = !getApiKey().isNullOrBlank()
     }
 
-    private fun computeMaskedKey(): String {
-        val key = getApiKey() ?: return "not set"
+    private fun refreshElevenLabsKeyFlows() {
+        _maskedElevenLabsApiKeyFlow.value =
+            computeMaskedKey(KEY_ELEVENLABS_API_KEY)
+
+        _hasElevenLabsApiKeyFlow.value =
+            !getElevenLabsApiKey().isNullOrBlank()
+    }
+
+    private fun computeMaskedKey(storageKey: String): String {
+        val key = securePrefs.getString(storageKey, null)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return "not set"
+
         return if (key.length <= 4) {
             "........"
         } else {
@@ -119,7 +225,10 @@ class JarvisPreferences(context: Context) {
     companion object {
         private const val SECURE_PREFS_NAME = "jarvis_secure_prefs"
         private const val SETTINGS_PREFS_NAME = "jarvis_settings"
+
         private const val KEY_API_KEY = "gemini_api_key"
+        private const val KEY_ELEVENLABS_API_KEY = "elevenlabs_api_key"
+
         private const val KEY_VOICE = "selected_voice"
         private const val KEY_WAKE_WORD = "wake_word_enabled"
         private const val KEY_DARK_THEME = "dark_theme"
