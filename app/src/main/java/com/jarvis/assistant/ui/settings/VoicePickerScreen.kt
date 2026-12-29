@@ -1,3 +1,4 @@
+
 package com.jarvis.assistant.ui.settings
 
 import androidx.compose.foundation.background
@@ -32,7 +33,7 @@ import com.jarvis.assistant.ui.theme.JarvisTypography
 import com.jarvis.assistant.ui.theme.LocalJarvisPalette
 
 /**
- * Monochrome picker for the 8 Gemini Live voices with live audio preview per row.
+ * Voice picker for Gemini and ElevenLabs voices.
  */
 @Composable
 fun VoicePickerScreen(
@@ -48,8 +49,18 @@ fun VoicePickerScreen(
     var playingVoice by remember { mutableStateOf<String?>(null) }
     var previewError by remember { mutableStateOf<String?>(null) }
 
+    val voices = remember {
+        JarvisConstants.ALL_VOICES.map { voice ->
+            voice to voice
+        } + JarvisConstants.ELEVENLABS_VOICES.map { voice ->
+            voice.first to voice.second
+        }
+    }
+
     DisposableEffect(Unit) {
-        onDispose { previewPlayer.stop() }
+        onDispose {
+            previewPlayer.stop()
+        }
     }
 
     Column(
@@ -59,7 +70,11 @@ fun VoicePickerScreen(
             .safeDrawingPadding()
             .padding(horizontal = 24.dp, vertical = 12.dp)
     ) {
-        SettingsTopBar(title = "voice", backLabel = "back", onBack = onBack)
+        SettingsTopBar(
+            title = "voice",
+            backLabel = "back",
+            onBack = onBack
+        )
 
         if (!previewError.isNullOrBlank()) {
             Text(
@@ -75,18 +90,24 @@ fun VoicePickerScreen(
         HairlineDivider()
 
         LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(JarvisConstants.ALL_VOICES) { voice ->
-                val isSelected = voice.equals(selectedVoice, ignoreCase = true)
-                val isPlaying = playingVoice == voice
+            items(voices) { voiceItem ->
+
+                val voiceLabel = voiceItem.first
+                val voiceId = voiceItem.second
+
+                val isSelected = voiceId == selectedVoice
+                val isPlaying = playingVoice == voiceId
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = remember {
+                                MutableInteractionSource()
+                            },
                             indication = null
                         ) {
-                            onSelectVoice(voice)
+                            onSelectVoice(voiceId)
                         }
                         .padding(vertical = 18.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -97,10 +118,15 @@ fun VoicePickerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = voice.lowercase(),
+                            text = voiceLabel.lowercase(),
                             style = JarvisTypography.bodyLight,
-                            color = if (isSelected) palette.primary else palette.secondary
+                            color = if (isSelected) {
+                                palette.primary
+                            } else {
+                                palette.secondary
+                            }
                         )
+
                         if (isSelected) {
                             Text(
                                 text = "selected",
@@ -116,25 +142,37 @@ fun VoicePickerScreen(
                         color = palette.primary,
                         modifier = Modifier
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = remember {
+                                    MutableInteractionSource()
+                                },
                                 indication = null
                             ) {
                                 previewError = null
+
                                 if (isPlaying) {
                                     previewPlayer.stop()
                                     playingVoice = null
                                 } else {
-                                    onSelectVoice(voice)
+                                    onSelectVoice(voiceId)
+
                                     previewPlayer.playPreview(
-                                        voiceName = voice,
-                                        onState = { playingVoice = it },
-                                        onError = { previewError = it }
+                                        voiceName = voiceId,
+                                        onState = {
+                                            playingVoice = it
+                                        },
+                                        onError = {
+                                            previewError = it
+                                        }
                                     )
                                 }
                             }
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .padding(
+                                horizontal = 6.dp,
+                                vertical = 4.dp
+                            )
                     )
                 }
+
                 HairlineDivider()
             }
         }
