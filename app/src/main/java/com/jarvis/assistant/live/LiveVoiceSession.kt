@@ -222,23 +222,7 @@ class LiveVoiceSession(
                     }
                 }
 
-                override fun onTurnComplete() {
-                    markActivity()
-
-                    if (isElevenLabsVoice(prefs.getVoice())) {
-                        speakWithElevenLabs()
-                    }
-
-                    if (pendingVoiceReconnect.getAndSet(false)) {
-                        scope.launch {
-                            pcmPlayer.awaitDrain(6_000L)
-
-                            if (active.get()) {
-                                reconnectQuietly()
-                            }
-                        }
-                    }
-                }
+                
 
                 override fun onInputTranscription(text: String) {
                     markActivity()
@@ -261,7 +245,27 @@ class LiveVoiceSession(
                 ) {
                     handleToolCalls(calls)
                 }
+override fun onTurnComplete() {
+    markActivity()
 
+    if (isElevenLabsVoice(prefs.getVoice())) {
+        speakWithElevenLabs()
+    }
+
+    if (pendingVoiceReconnect.getAndSet(false)) {
+        scope.launch {
+            // Wait for ElevenLabs speech generation to finish.
+            ttsJob?.join()
+
+            // Then wait for queued audio playback to finish.
+            pcmPlayer.awaitDrain(25_000L)
+
+            if (active.get()) {
+                reconnectQuietly()
+            }
+        }
+    }
+}
                 override fun onGoAway() {
                     if (active.get()) {
                         reconnectQuietly()
