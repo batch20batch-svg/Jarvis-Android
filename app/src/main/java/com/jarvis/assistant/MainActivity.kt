@@ -1,3 +1,4 @@
+
 package com.jarvis.assistant
 
 import android.Manifest
@@ -48,6 +49,7 @@ import com.jarvis.assistant.service.JarvisController
 import com.jarvis.assistant.ui.home.HomeScreen
 import com.jarvis.assistant.ui.settings.AccessibilityExplainerView
 import com.jarvis.assistant.ui.settings.ApiKeyEntryView
+import com.jarvis.assistant.ui.settings.ElevenLabsApiKeyEntryView
 import com.jarvis.assistant.ui.settings.SettingsScreen
 import com.jarvis.assistant.ui.settings.VoicePickerScreen
 import com.jarvis.assistant.ui.theme.JarvisTheme
@@ -60,6 +62,7 @@ class MainActivity : ComponentActivity() {
         HOME,
         SETTINGS,
         API_KEY,
+        ELEVENLABS_API_KEY,
         VOICE_PICKER,
         ACCESSIBILITY_EXPLAINER
     }
@@ -85,6 +88,8 @@ class MainActivity : ComponentActivity() {
             val audioLevel by controller.audioLevel.collectAsState()
             val hasApiKey by controller.prefs.hasApiKeyFlow.collectAsState()
             val maskedKey by controller.prefs.maskedApiKeyFlow.collectAsState()
+            val maskedElevenLabsKey by
+                controller.prefs.maskedElevenLabsApiKeyFlow.collectAsState()
             val selectedVoice by controller.prefs.voiceFlow.collectAsState()
             val wakeWordEnabled by controller.prefs.wakeWordEnabledFlow.collectAsState()
             val transientError by controller.transientError.collectAsState()
@@ -93,7 +98,11 @@ class MainActivity : ComponentActivity() {
 
             BackHandler(enabled = route != Route.HOME) {
                 route = when (route) {
-                    Route.API_KEY, Route.VOICE_PICKER, Route.ACCESSIBILITY_EXPLAINER -> Route.SETTINGS
+                    Route.API_KEY,
+                    Route.ELEVENLABS_API_KEY,
+                    Route.VOICE_PICKER,
+                    Route.ACCESSIBILITY_EXPLAINER -> Route.SETTINGS
+
                     Route.SETTINGS -> Route.HOME
                     Route.HOME -> Route.HOME
                 }
@@ -110,23 +119,38 @@ class MainActivity : ComponentActivity() {
                         label = "jarvis_nav"
                     ) { currentRoute ->
                         when (currentRoute) {
+
                             Route.HOME -> HomeScreen(
                                 orbState = orbState,
                                 audioLevel = audioLevel,
                                 hasApiKey = hasApiKey,
                                 transientError = transientError,
-                                onOrbTap = { controller.toggleManualSession() },
-                                onOpenSettings = { route = Route.SETTINGS }
+                                onOrbTap = {
+                                    controller.toggleManualSession()
+                                },
+                                onOpenSettings = {
+                                    route = Route.SETTINGS
+                                }
                             )
 
                             Route.SETTINGS -> SettingsScreen(
                                 maskedApiKey = maskedKey,
+                                maskedElevenLabsApiKey = maskedElevenLabsKey,
                                 selectedVoice = selectedVoice,
                                 wakeWordEnabled = wakeWordEnabled,
                                 isDarkTheme = isDark,
-                                onBack = { route = Route.HOME },
-                                onOpenApiKey = { route = Route.API_KEY },
-                                onOpenVoicePicker = { route = Route.VOICE_PICKER },
+                                onBack = {
+                                    route = Route.HOME
+                                },
+                                onOpenApiKey = {
+                                    route = Route.API_KEY
+                                },
+                                onOpenElevenLabsApiKey = {
+                                    route = Route.ELEVENLABS_API_KEY
+                                },
+                                onOpenVoicePicker = {
+                                    route = Route.VOICE_PICKER
+                                },
                                 onToggleWakeWord = { enabled ->
                                     controller.prefs.setWakeWordEnabled(enabled)
                                     controller.syncWakeWordServiceState()
@@ -148,19 +172,43 @@ class MainActivity : ComponentActivity() {
                                 onClear = {
                                     controller.prefs.clearApiKey()
                                 },
-                                onCancel = { route = Route.SETTINGS }
+                                onCancel = {
+                                    route = Route.SETTINGS
+                                }
+                            )
+
+                            Route.ELEVENLABS_API_KEY -> ElevenLabsApiKeyEntryView(
+                                initialKey = controller.prefs
+                                    .getElevenLabsApiKey().orEmpty(),
+                                onSave = { key ->
+                                    controller.prefs.setElevenLabsApiKey(key)
+                                    route = Route.SETTINGS
+                                },
+                                onClear = {
+                                    controller.prefs.clearElevenLabsApiKey()
+                                },
+                                onCancel = {
+                                    route = Route.SETTINGS
+                                }
                             )
 
                             Route.VOICE_PICKER -> VoicePickerScreen(
                                 prefs = controller.prefs,
                                 selectedVoice = selectedVoice,
-                                onSelectVoice = { voice -> controller.prefs.setVoice(voice) },
-                                onBack = { route = Route.SETTINGS }
+                                onSelectVoice = { voice ->
+                                    controller.prefs.setVoice(voice)
+                                },
+                                onBack = {
+                                    route = Route.SETTINGS
+                                }
                             )
 
-                            Route.ACCESSIBILITY_EXPLAINER -> AccessibilityExplainerView(
-                                onBack = { route = Route.SETTINGS }
-                            )
+                            Route.ACCESSIBILITY_EXPLAINER ->
+                                AccessibilityExplainerView(
+                                    onBack = {
+                                        route = Route.SETTINGS
+                                    }
+                                )
                         }
                     }
 
@@ -189,12 +237,18 @@ class MainActivity : ComponentActivity() {
 
     private fun requestStartupPermissions() {
         val needed = mutableListOf(Manifest.permission.RECORD_AUDIO)
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             needed.add(Manifest.permission.POST_NOTIFICATIONS)
         }
+
         val missing = needed.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(
+                this,
+                it
+            ) != PackageManager.PERMISSION_GRANTED
         }
+
         if (missing.isEmpty()) {
             controller.syncWakeWordServiceState()
             maybeShowBatteryPrompt()
@@ -204,10 +258,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun maybeShowBatteryPrompt() {
-        if (!controller.prefs.isWakeWordEnabled() || controller.prefs.hasShownBatteryPrompt()) {
+        if (!controller.prefs.isWakeWordEnabled() ||
+            controller.prefs.hasShownBatteryPrompt()
+        ) {
             return
         }
+
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+
         if (!pm.isIgnoringBatteryOptimizations(packageName)) {
             showBatteryPrompt = true
         } else {
@@ -217,11 +275,20 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("BatteryLife")
     private fun openBatteryExemptionSettings() {
-        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+        val intent = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+        ).apply {
             data = Uri.parse("package:$packageName")
         }
-        runCatching { startActivity(intent) }.onFailure {
-            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+
+        runCatching {
+            startActivity(intent)
+        }.onFailure {
+            runCatching {
+                startActivity(
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                )
+            }
         }
     }
 }
@@ -239,7 +306,9 @@ private fun BatteryExemptionOverlay(
             .fillMaxSize()
             .background(palette.background.copy(alpha = 0.88f))
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = remember {
+                    MutableInteractionSource()
+                },
                 indication = null,
                 onClick = {}
             )
@@ -258,13 +327,17 @@ private fun BatteryExemptionOverlay(
                 style = JarvisTypography.statusMono,
                 color = palette.primary
             )
+
             Spacer(modifier = Modifier.height(14.dp))
+
             Text(
                 text = "Allow unrestricted battery use so Jarvis can keep listening for \"hey jarvis\" when the screen is off.",
                 style = JarvisTypography.bodyLight,
                 color = palette.secondary
             )
+
             Spacer(modifier = Modifier.height(22.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
@@ -275,23 +348,32 @@ private fun BatteryExemptionOverlay(
                     color = palette.secondary,
                     modifier = Modifier
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = remember {
+                                MutableInteractionSource()
+                            },
                             indication = null,
                             onClick = onDismiss
                         )
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
+
                 Text(
                     text = "allow",
                     style = JarvisTypography.statusMono,
                     color = palette.primary,
                     modifier = Modifier
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = remember {
+                                MutableInteractionSource()
+                            },
                             indication = null,
                             onClick = onAllow
                         )
-                        .padding(start = 12.dp, top = 6.dp, bottom = 6.dp)
+                        .padding(
+                            start = 12.dp,
+                            top = 6.dp,
+                            bottom = 6.dp
+                        )
                 )
             }
         }
