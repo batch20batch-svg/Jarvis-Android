@@ -200,3 +200,27 @@ private suspend fun testElevenLabsApiKey(
         }
     }.getOrDefault(false)
 }
+
+@Composable
+private fun MonoTextAction(
+    label: String,
+    color: androidx.compose.ui.graphics.Color =
+        LocalJarvisPalette.current.primary,
+    onClick: () -> Unit
+) {
+    Text(
+        text = label,
+        style = JarvisTypography.statusMono,
+        color = color,
+        modifier = Modifier
+            .clickable(
+                interactionSource = remember {
+                    MutableInteractionSource()
+                },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(vertical = 6.dp)
+    )
+}
+
