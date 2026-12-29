@@ -1,3 +1,4 @@
+
 package com.jarvis.assistant.live
 
 import android.util.Base64
@@ -17,13 +18,17 @@ import okio.ByteString
 import java.util.concurrent.TimeUnit
 
 /**
- * Low-latency OkHttp WebSocket client for the Gemini Live BidiGenerateContent API.
+ * Low-latency OkHttp WebSocket client for the Gemini Live API.
  */
 class GeminiLiveClient(
     private val okHttpClient: OkHttpClient = defaultClient()
 ) {
 
-    data class FunctionCallItem(val id: String, val name: String, val args: JsonObject)
+    data class FunctionCallItem(
+        val id: String,
+        val name: String,
+        val args: JsonObject
+    )
 
     interface Listener {
         fun onSetupComplete()
@@ -31,6 +36,7 @@ class GeminiLiveClient(
         fun onInterrupted()
         fun onTurnComplete()
         fun onInputTranscription(text: String)
+        fun onOutputTranscription(text: String)
         fun onToolCalls(calls: List<FunctionCallItem>)
         fun onGoAway()
         fun onClosed(code: Int, reason: String)
@@ -50,103 +56,166 @@ class GeminiLiveClient(
         val url = "${JarvisConstants.GEMINI_WS_ENDPOINT}?key=$apiKey"
         val request = Request.Builder().url(url).build()
 
-        webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(ws: WebSocket, response: Response) {
-                val setupPayload = buildSetupPayload(voiceName, systemInstruction, includeTools)
-                ws.send(gson.toJson(setupPayload))
-            }
+        webSocket = okHttpClient.newWebSocket(
+            request,
+            object : WebSocketListener() {
 
-            override fun onMessage(ws: WebSocket, text: String) {
-                handleJsonMessage(text, listener)
-            }
-
-            override fun onMessage(ws: WebSocket, bytes: ByteString) {
-                // Gemini Live sends UTF-8 JSON inside binary WebSocket frames.
-                handleJsonMessage(bytes.utf8(), listener)
-            }
-
-            override fun onClosing(ws: WebSocket, code: Int, reason: String) {
-                ws.close(code, reason)
-                listener.onClosed(code, reason)
-            }
-
-            override fun onClosed(ws: WebSocket, code: Int, reason: String) {
-                listener.onClosed(code, reason)
-            }
-
-            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
-                val httpCode = response?.code
-                val msg = when {
-                    httpCode != null -> "http $httpCode"
-                    !t.message.isNullOrBlank() -> t.message!!.take(32).lowercase()
-                    else -> "socket failed"
+                override fun onOpen(ws: WebSocket, response: Response) {
+                    val setupPayload = buildSetupPayload(
+                        voiceName,
+                        systemInstruction,
+                        includeTools
+                    )
+                    ws.send(gson.toJson(setupPayload))
                 }
-                val isTransient = httpCode == null || httpCode >= 500 || httpCode == 429
-                listener.onFailure(msg, isTransient)
+
+                override fun onMessage(ws: WebSocket, text: String) {
+                    handleJsonMessage(text, listener)
+                }
+
+                override fun onMessage(ws: WebSocket, bytes: ByteString) {
+                    handleJsonMessage(bytes.utf8(), listener)
+                }
+
+                override fun onClosing(
+                    ws: WebSocket,
+                    code: Int,
+                    reason: String
+                ) {
+                    ws.close(code, reason)
+                    listener.onClosed(code, reason)
+                }
+
+                override fun onClosed(
+                    ws: WebSocket,
+                    code: Int,
+                    reason: String
+                ) {
+                    listener.onClosed(code, reason)
+                }
+
+                override fun onFailure(
+                    ws: WebSocket,
+                    t: Throwable,
+                    response: Response?
+                ) {
+                    val httpCode = response?.code
+
+                    val msg = when {
+                        httpCode != null -> "http $httpCode"
+                        !t.message.isNullOrBlank() ->
+                            t.message!!.take(32).lowercase()
+                        else -> "socket failed"
+                    }
+
+                    val isTransient =
+                        httpCode == null || httpCode >= 500 || httpCode == 429
+
+                    listener.onFailure(msg, isTransient)
+                }
             }
-        })
+        )
     }
 
     fun sendAudioChunk(pcmBytes: ByteArray) {
         val b64 = Base64.encodeToString(pcmBytes, Base64.NO_WRAP)
+
         val audio = JsonObject().apply {
             addProperty("mimeType", "audio/pcm;rate=16000")
             addProperty("data", b64)
         }
+
         val realtimeInput = JsonObject().apply {
             add("audio", audio)
         }
+
         val root = JsonObject().apply {
             add("realtimeInput", realtimeInput)
         }
+
         webSocket?.send(gson.toJson(root))
     }
 
     fun sendClientUserText(text: String) {
-        val part = JsonObject().apply { addProperty("text", text) }
-        val parts = JsonArray().apply { add(part) }
+        val part = JsonObject().apply {
+            addProperty("text", text)
+        }
+
+        val parts = JsonArray().apply {
+            add(part)
+        }
+
         val turn = JsonObject().apply {
             addProperty("role", "user")
             add("parts", parts)
         }
-        val turns = JsonArray().apply { add(turn) }
+
+        val turns = JsonArray().apply {
+            add(turn)
+        }
+
         val clientContent = JsonObject().apply {
             add("turns", turns)
             addProperty("turnComplete", true)
         }
+
         val root = JsonObject().apply {
             add("clientContent", clientContent)
         }
+
         webSocket?.send(gson.toJson(root))
     }
 
-    fun sendToolResponses(responses: List<Pair<FunctionCallItem, JsonObject>>) {
+    fun sendToolResponses(
+        responses: List<Pair<FunctionCallItem, JsonObject>>
+    ) {
         val list = JsonArray()
+
         for ((call, resultObj) in responses) {
             val item = JsonObject().apply {
-                if (call.id.isNotEmpty()) addProperty("id", call.id)
+                if (call.id.isNotEmpty()) {
+                    addProperty("id", call.id)
+                }
+
                 addProperty("name", call.name)
-                add("response", JsonObject().apply { add("result", resultObj) })
+                add(
+                    "response",
+                    JsonObject().apply {
+                        add("result", resultObj)
+                    }
+                )
             }
+
             list.add(item)
         }
+
         val toolResponse = JsonObject().apply {
             add("functionResponses", list)
         }
+
         val root = JsonObject().apply {
             add("toolResponse", toolResponse)
         }
+
         webSocket?.send(gson.toJson(root))
     }
 
-    fun close(code: Int = 1000, reason: String = "done") {
+    fun close(
+        code: Int = 1000,
+        reason: String = "done"
+    ) {
         val ws = webSocket
         webSocket = null
         ws?.close(code, reason)
     }
 
-    private fun handleJsonMessage(raw: String, listener: Listener) {
-        val root = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() ?: return
+    private fun handleJsonMessage(
+        raw: String,
+        listener: Listener
+    ) {
+        val root = runCatching {
+            JsonParser.parseString(raw).asJsonObject
+        }.getOrNull() ?: return
 
         if (root.has("setupComplete")) {
             listener.onSetupComplete()
@@ -157,7 +226,10 @@ class GeminiLiveClient(
         }
 
         if (root.has("toolCall")) {
-            val calls = parseToolCalls(root.getAsJsonObject("toolCall"))
+            val calls = parseToolCalls(
+                root.getAsJsonObject("toolCall")
+            )
+
             if (calls.isNotEmpty()) {
                 listener.onToolCalls(calls)
             }
@@ -165,51 +237,108 @@ class GeminiLiveClient(
 
         if (root.has("serverContent")) {
             val sc = root.getAsJsonObject("serverContent")
-            if (sc.has("interrupted") && sc.get("interrupted").asBoolean) {
+
+            if (
+                sc.has("interrupted") &&
+                sc.get("interrupted").asBoolean
+            ) {
                 listener.onInterrupted()
             }
+
             if (sc.has("inputTranscription")) {
-                val txt = sc.getAsJsonObject("inputTranscription").get("text")?.asString.orEmpty()
+                val txt = sc
+                    .getAsJsonObject("inputTranscription")
+                    .get("text")
+                    ?.asString
+                    .orEmpty()
+
                 if (txt.isNotBlank()) {
                     listener.onInputTranscription(txt)
                 }
             }
+
+            // New: Gemini's spoken response as text.
+            if (sc.has("outputTranscription")) {
+                val txt = sc
+                    .getAsJsonObject("outputTranscription")
+                    .get("text")
+                    ?.asString
+                    .orEmpty()
+
+                if (txt.isNotBlank()) {
+                    listener.onOutputTranscription(txt)
+                }
+            }
+
             if (sc.has("modelTurn")) {
                 val modelTurn = sc.getAsJsonObject("modelTurn")
                 val parts = modelTurn.getAsJsonArray("parts")
+
                 if (parts != null) {
                     for (el in parts) {
                         val partObj = el.asJsonObject
+
                         if (partObj.has("inlineData")) {
-                            val inline = partObj.getAsJsonObject("inlineData")
-                            val mime = inline.get("mimeType")?.asString.orEmpty()
-                            val data = inline.get("data")?.asString.orEmpty()
-                            if (mime.startsWith("audio/pcm") && data.isNotEmpty()) {
-                                val decoded = Base64.decode(data, Base64.DEFAULT)
+                            val inline =
+                                partObj.getAsJsonObject("inlineData")
+
+                            val mime = inline
+                                .get("mimeType")
+                                ?.asString
+                                .orEmpty()
+
+                            val data = inline
+                                .get("data")
+                                ?.asString
+                                .orEmpty()
+
+                            if (
+                                mime.startsWith("audio/pcm") &&
+                                data.isNotEmpty()
+                            ) {
+                                val decoded = Base64.decode(
+                                    data,
+                                    Base64.DEFAULT
+                                )
+
                                 listener.onAudioChunk(decoded)
                             }
                         }
                     }
                 }
             }
-            if (sc.has("turnComplete") && sc.get("turnComplete").asBoolean) {
+
+            if (
+                sc.has("turnComplete") &&
+                sc.get("turnComplete").asBoolean
+            ) {
                 listener.onTurnComplete()
             }
         }
     }
 
-    private fun parseToolCalls(toolCall: JsonObject): List<FunctionCallItem> {
-        val arr = toolCall.getAsJsonArray("functionCalls") ?: return emptyList()
+    private fun parseToolCalls(
+        toolCall: JsonObject
+    ): List<FunctionCallItem> {
+        val arr = toolCall.getAsJsonArray("functionCalls")
+            ?: return emptyList()
+
         val result = ArrayList<FunctionCallItem>(arr.size())
+
         for (el in arr) {
             val obj = el.asJsonObject
+
             val id = obj.get("id")?.asString.orEmpty()
             val name = obj.get("name")?.asString.orEmpty()
             val args = obj.getAsJsonObject("args") ?: JsonObject()
+
             if (name.isNotEmpty()) {
-                result.add(FunctionCallItem(id, name, args))
+                result.add(
+                    FunctionCallItem(id, name, args)
+                )
             }
         }
+
         return result
     }
 
@@ -218,10 +347,23 @@ class GeminiLiveClient(
         systemInstructionText: String,
         includeTools: Boolean
     ): JsonObject {
-        val prebuilt = JsonObject().apply { addProperty("voiceName", voiceName) }
-        val voiceConfig = JsonObject().apply { add("prebuiltVoiceConfig", prebuilt) }
-        val speechConfig = JsonObject().apply { add("voiceConfig", voiceConfig) }
-        val modalities = JsonArray().apply { add("AUDIO") }
+
+        val prebuilt = JsonObject().apply {
+            addProperty("voiceName", voiceName)
+        }
+
+        val voiceConfig = JsonObject().apply {
+            add("prebuiltVoiceConfig", prebuilt)
+        }
+
+        val speechConfig = JsonObject().apply {
+            add("voiceConfig", voiceConfig)
+        }
+
+        val modalities = JsonArray().apply {
+            add("AUDIO")
+        }
+
         val generationConfig = JsonObject().apply {
             add("responseModalities", modalities)
             add("speechConfig", speechConfig)
@@ -230,67 +372,126 @@ class GeminiLiveClient(
         val setup = JsonObject().apply {
             addProperty("model", JarvisConstants.GEMINI_MODEL)
             add("generationConfig", generationConfig)
+
             if (systemInstructionText.isNotBlank()) {
                 val sysParts = JsonArray().apply {
-                    add(JsonObject().apply { addProperty("text", systemInstructionText) })
+                    add(
+                        JsonObject().apply {
+                            addProperty("text", systemInstructionText)
+                        }
+                    )
                 }
-                add("systemInstruction", JsonObject().apply { add("parts", sysParts) })
+
+                add(
+                    "systemInstruction",
+                    JsonObject().apply {
+                        add("parts", sysParts)
+                    }
+                )
             }
+
             val vad = JsonObject().apply {
                 addProperty("disabled", false)
                 addProperty("silenceDurationMs", 600)
             }
-            add("realtimeInputConfig", JsonObject().apply {
-                add("automaticActivityDetection", vad)
-            })
+
+            add(
+                "realtimeInputConfig",
+                JsonObject().apply {
+                    add("automaticActivityDetection", vad)
+                }
+            )
+
             add("inputAudioTranscription", JsonObject())
+
+            // New: request transcription of Gemini's audio response.
+            add("outputAudioTranscription", JsonObject())
+
             if (includeTools) {
                 val toolEntry = JsonObject().apply {
-                    add("functionDeclarations", ToolDeclarations.buildFunctionDeclarations())
+                    add(
+                        "functionDeclarations",
+                        ToolDeclarations.buildFunctionDeclarations()
+                    )
                 }
-                add("tools", JsonArray().apply { add(toolEntry) })
+
+                add(
+                    "tools",
+                    JsonArray().apply {
+                        add(toolEntry)
+                    }
+                )
             }
         }
 
-        return JsonObject().apply { add("setup", setup) }
+        return JsonObject().apply {
+            add("setup", setup)
+        }
     }
 
     companion object {
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.MILLISECONDS)
-            .pingInterval(20, TimeUnit.SECONDS)
-            .build()
+
+        fun defaultClient(): OkHttpClient =
+            OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(0, TimeUnit.MILLISECONDS)
+                .pingInterval(20, TimeUnit.SECONDS)
+                .build()
 
         suspend fun testConnection(apiKey: String): Boolean {
             val trimmed = apiKey.trim()
             if (trimmed.isEmpty()) return false
+
             val result = CompletableDeferred<Boolean>()
             val client = GeminiLiveClient()
+
             client.connect(
                 apiKey = trimmed,
                 voiceName = JarvisConstants.DEFAULT_VOICE,
                 systemInstruction = "",
                 includeTools = false,
                 listener = object : Listener {
+
                     override fun onSetupComplete() {
                         result.complete(true)
                     }
+
                     override fun onAudioChunk(pcmBytes: ByteArray) {}
+
                     override fun onInterrupted() {}
+
                     override fun onTurnComplete() {}
+
                     override fun onInputTranscription(text: String) {}
-                    override fun onToolCalls(calls: List<FunctionCallItem>) {}
+
+                    override fun onOutputTranscription(text: String) {}
+
+                    override fun onToolCalls(
+                        calls: List<FunctionCallItem>
+                    ) {}
+
                     override fun onGoAway() {}
-                    override fun onClosed(code: Int, reason: String) {
+
+                    override fun onClosed(
+                        code: Int,
+                        reason: String
+                    ) {
                         result.complete(false)
                     }
-                    override fun onFailure(errorSummary: String, isTransient: Boolean) {
+
+                    override fun onFailure(
+                        errorSummary: String,
+                        isTransient: Boolean
+                    ) {
                         result.complete(false)
                     }
                 }
             )
-            val ok = withTimeoutOrNull(9_000L) { result.await() } ?: false
+
+            val ok = withTimeoutOrNull(9_000L) {
+                result.await()
+            } ?: false
+
             client.close()
             return ok
         }
