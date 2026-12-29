@@ -49,7 +49,6 @@ import com.jarvis.assistant.service.JarvisController
 import com.jarvis.assistant.ui.home.HomeScreen
 import com.jarvis.assistant.ui.settings.AccessibilityExplainerView
 import com.jarvis.assistant.ui.settings.ApiKeyEntryView
-import com.jarvis.assistant.ui.settings.ElevenLabsApiKeyEntryView
 import com.jarvis.assistant.ui.settings.SettingsScreen
 import com.jarvis.assistant.ui.settings.VoicePickerScreen
 import com.jarvis.assistant.ui.theme.JarvisTheme
@@ -88,8 +87,10 @@ class MainActivity : ComponentActivity() {
             val audioLevel by controller.audioLevel.collectAsState()
             val hasApiKey by controller.prefs.hasApiKeyFlow.collectAsState()
             val maskedKey by controller.prefs.maskedApiKeyFlow.collectAsState()
+
             val maskedElevenLabsKey by
                 controller.prefs.maskedElevenLabsApiKeyFlow.collectAsState()
+
             val selectedVoice by controller.prefs.voiceFlow.collectAsState()
             val wakeWordEnabled by controller.prefs.wakeWordEnabledFlow.collectAsState()
             val transientError by controller.transientError.collectAsState()
@@ -110,6 +111,7 @@ class MainActivity : ComponentActivity() {
 
             JarvisTheme(isDark = isDark) {
                 Box(modifier = Modifier.fillMaxSize()) {
+
                     AnimatedContent(
                         targetState = route,
                         transitionSpec = {
@@ -118,6 +120,7 @@ class MainActivity : ComponentActivity() {
                         },
                         label = "jarvis_nav"
                     ) { currentRoute ->
+
                         when (currentRoute) {
 
                             Route.HOME -> HomeScreen(
@@ -177,20 +180,20 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
 
-                            Route.ELEVENLABS_API_KEY -> ElevenLabsApiKeyEntryView(
-                                initialKey = controller.prefs
-                                    .getElevenLabsApiKey().orEmpty(),
-                                onSave = { key ->
-                                    controller.prefs.setElevenLabsApiKey(key)
-                                    route = Route.SETTINGS
-                                },
-                                onClear = {
-                                    controller.prefs.clearElevenLabsApiKey()
-                                },
-                                onCancel = {
-                                    route = Route.SETTINGS
-                                }
-                            )
+                            Route.ELEVENLABS_API_KEY ->
+                                ElevenLabsApiKeyEntryView(
+                                    maskedApiKey = maskedElevenLabsKey,
+                                    onSave = { key ->
+                                        controller.prefs.setElevenLabsApiKey(key)
+                                        route = Route.SETTINGS
+                                    },
+                                    onClear = {
+                                        controller.prefs.clearElevenLabsApiKey()
+                                    },
+                                    onBack = {
+                                        route = Route.SETTINGS
+                                    }
+                                )
 
                             Route.VOICE_PICKER -> VoicePickerScreen(
                                 prefs = controller.prefs,
