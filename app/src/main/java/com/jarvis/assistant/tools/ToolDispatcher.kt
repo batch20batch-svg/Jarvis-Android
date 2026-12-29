@@ -1,3 +1,4 @@
+
 package com.jarvis.assistant.tools
 
 import android.content.Context
@@ -13,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Dispatches all 16 tools with safety guards, 25-step budget, 3-repeat stuck check,
- * 5s timeout, cancel flag, and a 50-entry in-memory audit log (never logging typed text or keys).
+ * 5s timeout, cancel flag, and a 50-entry in-memory audit log.
  */
 class ToolDispatcher(
     context: Context,
@@ -95,7 +96,8 @@ class ToolDispatcher(
         return recordAndReturn(name, result)
     }
 
-    fun getAuditSnapshot(): List<AuditEntry> = synchronized(auditLog) { auditLog.toList() }
+    fun getAuditSnapshot(): List<AuditEntry> =
+        synchronized(auditLog) { auditLog.toList() }
 
     private fun executeTool(name: String, args: JsonObject): JsonObject {
         return when (name) {
@@ -142,6 +144,7 @@ class ToolDispatcher(
                 userConfirmed = args.bool("user_confirmed", false)
             )
             "set_voice" -> handleSetVoice(args.str("name"))
+
             "task_done" -> {
                 val summary = args.str("summary")
                 resetTaskState()
@@ -150,24 +153,52 @@ class ToolDispatcher(
                     addProperty("summary", summary)
                 }
             }
+
             else -> fail("unknown_tool", "Unknown tool: $name")
         }
     }
 
     private fun handleSetVoice(rawName: String): JsonObject {
-        val matched = JarvisConstants.ALL_VOICES.firstOrNull {
-            it.equals(rawName.trim(), ignoreCase = true)
-        } ?: return fail(
-            "invalid_voice",
-            "Voice must be one of: ${JarvisConstants.ALL_VOICES.joinToString(", ")}"
-        )
+        val requestedName = rawName.trim()
+
+        val geminiVoice = JarvisConstants.ALL_VOICES.firstOrNull {
+            it.equals(requestedName, ignoreCase = true)
+        }
+
+        val elevenLabsVoice = JarvisConstants.ELEVENLABS_VOICES.firstOrNull {
+            it.first.equals(requestedName, ignoreCase = true) ||
+                it.second.equals(requestedName, ignoreCase = true)
+        }
+
+        val matched = geminiVoice ?: elevenLabsVoice?.second
+
+        if (matched == null) {
+            val availableVoices =
+                JarvisConstants.ALL_VOICES +
+                    JarvisConstants.ELEVENLABS_VOICES.map { it.first }
+
+            return fail(
+                "invalid_voice",
+                "Voice must be one of: ${availableVoices.joinToString(", ")}"
+            )
+        }
+
+        if (elevenLabsVoice != null && prefs.getElevenLabsApiKey().isNullOrBlank()) {
+            return fail(
+                "missing_elevenlabs_key",
+                "Add your ElevenLabs API key in Settings before selecting this voice."
+            )
+        }
 
         prefs.setVoice(matched)
         onVoiceSwitched(matched)
+
+        val displayName = elevenLabsVoice?.first ?: matched
+
         return JsonObject().apply {
             addProperty("ok", true)
             addProperty("voice", matched)
-            addProperty("message", "Voice switched to $matched.")
+            addProperty("message", "Voice switched to $displayName.")
         }
     }
 
