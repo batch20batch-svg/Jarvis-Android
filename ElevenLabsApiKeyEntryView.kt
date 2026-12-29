@@ -1,0 +1,202 @@
+
+package com.jarvis.assistant.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.jarvis.assistant.ui.theme.JarvisTypography
+import com.jarvis.assistant.ui.theme.LocalJarvisPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+@Composable
+fun ElevenLabsApiKeyEntryView(
+    initialKey: String,
+    onSave: (String) -> Unit,
+    onClear: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val palette = LocalJarvisPalette.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val onePx = with(LocalDensity.current) { 1.toDp() }
+
+    var draft by remember { mutableStateOf(initialKey) }
+    var testStatus by remember { mutableStateOf<String?>(null) }
+    var testing by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.background)
+            .safeDrawingPadding()
+            .padding(horizontal = 24.dp, vertical = 12.dp)
+    ) {
+        SettingsTopBar(
+            title = "elevenlabs api key",
+            backLabel = "cancel",
+            onBack = onCancel
+        )
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        Text(
+            text = "stored locally with encrypted preferences.",
+            style = JarvisTypography.bodyLight,
+            color = palette.secondary
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(onePx, palette.divider)
+                .padding(horizontal = 14.dp, vertical = 16.dp)
+        ) {
+            if (draft.isEmpty()) {
+                Text(
+                    text = "paste elevenlabs api key",
+                    style = JarvisTypography.bodyLight,
+                    color = palette.secondary
+                )
+            }
+
+            BasicTextField(
+                value = draft,
+                onValueChange = {
+                    draft = it.trim()
+                    testStatus = null
+                },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                textStyle = JarvisTypography.bodyLight.copy(
+                    color = palette.primary
+                ),
+                cursorBrush = SolidColor(palette.primary),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MonoTextAction("paste") {
+                val clipText = clipboard.getText()?.text?.trim()
+
+                if (!clipText.isNullOrEmpty()) {
+                    draft = clipText
+                    testStatus = null
+                }
+            }
+
+            MonoTextAction("clear") {
+                draft = ""
+                testStatus = null
+                onClear()
+            }
+
+            MonoTextAction(
+                if (testing) "testing..." else "test"
+            ) {
+                if (testing || draft.isBlank()) {
+                    if (draft.isBlank()) {
+                        testStatus = "failed"
+                    }
+                    return@MonoTextAction
+                }
+
+                testing = true
+                testStatus = null
+
+                scope.launch {
+                    val ok = testElevenLabsApiKey(draft)
+
+                    testStatus = if (ok) "ok" else "failed"
+                    testing = false
+                }
+            }
+
+            testStatus?.let { status ->
+                Text(
+                    text = status,
+                    style = JarvisTypography.statusMono,
+                    color = palette.primary
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        HairlineDivider()
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            MonoTextAction(
+                "cancel",
+                color = palette.secondary,
+                onClick = onCancel
+            )
+
+            MonoTextAction(
+                "save",
+                color = palette.primary
+            ) {
+                onSave(draft)
+            }
+        }
+    }
+}
+
+private suspend fun testElevenLabsApiKey(
+    apiKey: String
+): Boolean = withContext(Dispatchers.IO) {
+    runCatching {
+        val request = Request.Builder()
+            .url("https://api.elevenlabs.io/v1/user")
+            .header("xi-api-key", apiKey)
+            .get()
+            .build()
+
+        OkHttpClient().newCall(request).execute().use { response ->
+            response.isSuccessful
+        }
+    }.getOrDefault(false)
+}
