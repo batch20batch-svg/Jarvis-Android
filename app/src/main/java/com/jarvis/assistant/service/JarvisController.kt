@@ -1,3 +1,4 @@
+
 package com.jarvis.assistant.service
 
 import android.Manifest
@@ -5,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import com.jarvis.assistant.data.JarvisConstants
 import com.jarvis.assistant.data.JarvisPreferences
 import com.jarvis.assistant.live.LiveVoiceSession
 import com.jarvis.assistant.tools.ToolDispatcher
@@ -33,6 +35,7 @@ class JarvisController private constructor(context: Context) {
     private val micExecutor = Executors.newSingleThreadExecutor()
 
     private val wakeWordEngine = WakeWordEngine(appContext)
+
     private val toolDispatcher = ToolDispatcher(
         context = appContext,
         prefs = prefs,
@@ -55,18 +58,23 @@ class JarvisController private constructor(context: Context) {
 
     @Volatile
     private var activeSession: LiveVoiceSession? = null
+
     private var errorClearJob: Job? = null
 
     fun syncWakeWordServiceState() {
         val shouldRun = prefs.isWakeWordEnabled() && hasRecordAudioPermission()
+
         if (shouldRun) {
             val intent = Intent(appContext, JarvisForegroundService::class.java)
             ContextCompat.startForegroundService(appContext, intent)
             ensureWakeListeningIfStandby()
         } else {
             stopWakeWordOnly()
+
             if (activeSession == null) {
-                appContext.stopService(Intent(appContext, JarvisForegroundService::class.java))
+                appContext.stopService(
+                    Intent(appContext, JarvisForegroundService::class.java)
+                )
             }
         }
     }
@@ -74,10 +82,12 @@ class JarvisController private constructor(context: Context) {
     fun ensureWakeListeningIfStandby() {
         micExecutor.execute {
             if (activeSession != null) return@execute
+
             if (!prefs.isWakeWordEnabled() || !hasRecordAudioPermission()) {
                 wakeWordEngine.stopSync()
                 return@execute
             }
+
             if (!wakeWordEngine.isRunning()) {
                 wakeWordEngine.start(
                     onWakeDetected = { onWakePhraseDetected() },
@@ -96,18 +106,21 @@ class JarvisController private constructor(context: Context) {
     fun toggleManualSession() {
         micExecutor.execute {
             val running = activeSession
+
             if (running != null) {
                 running.stop()
                 return@execute
             }
+
             if (!hasRecordAudioPermission()) {
                 showTransientError("mic permission needed")
                 return@execute
             }
-            if (prefs.getApiKey().isNullOrBlank()) {
-                showTransientError("add your api key in settings")
+
+            if (!hasRequiredApiKeys()) {
                 return@execute
             }
+
             wakeWordEngine.stopSync()
             startLiveSessionInternal()
         }
@@ -116,14 +129,20 @@ class JarvisController private constructor(context: Context) {
     fun cancelActiveTask() {
         toolDispatcher.cancel()
         _phoneTaskRunning.value = false
-        JarvisForegroundService.updateNotificationState(appContext, taskRunning = false)
+
+        JarvisForegroundService.updateNotificationState(
+            appContext,
+            taskRunning = false
+        )
     }
 
     fun stopAll() {
         micExecutor.execute {
             activeSession?.stop()
             activeSession = null
+
             wakeWordEngine.stopSync()
+
             _orbState.value = OrbState.STANDBY
             _audioLevel.value = 0f
             _phoneTaskRunning.value = false
@@ -133,37 +152,77 @@ class JarvisController private constructor(context: Context) {
     private fun onWakePhraseDetected() {
         micExecutor.execute {
             wakeWordEngine.stopSync()
-            if (prefs.getApiKey().isNullOrBlank()) {
-                showTransientError("add your api key in settings")
+
+            if (!hasRequiredApiKeys()) {
                 if (prefs.isWakeWordEnabled() && hasRecordAudioPermission()) {
                     wakeWordEngine.start(
                         onWakeDetected = { onWakePhraseDetected() },
                         onError = { err -> showTransientError(err) }
                     )
                 }
+
                 return@execute
             }
+
             startLiveSessionInternal()
         }
     }
 
+    /**
+     * Gemini is required for the live conversation.
+     * ElevenLabs is additionally required when an ElevenLabs voice is selected.
+     */
+    private fun hasRequiredApiKeys(): Boolean {
+        if (prefs.getApiKey().isNullOrBlank()) {
+            showTransientError("add your gemini api key in settings")
+            return false
+        }
+
+        val selectedVoice = prefs.getVoice()
+
+        val isElevenLabsVoice = JarvisConstants.ELEVENLABS_VOICES.any {
+            it.second == selectedVoice
+        }
+
+        if (isElevenLabsVoice && prefs.getElevenLabsApiKey().isNullOrBlank()) {
+            showTransientError("add your elevenlabs api key in settings")
+            return false
+        }
+
+        return true
+    }
+
     private fun startLiveSessionInternal() {
         if (activeSession != null) return
+
         val session = LiveVoiceSession(
             context = appContext,
             prefs = prefs,
             toolDispatcher = toolDispatcher,
-            onStateChanged = { state -> _orbState.value = state },
-            onAudioLevel = { level -> _audioLevel.value = level },
+            onStateChanged = { state ->
+                _orbState.value = state
+            },
+            onAudioLevel = { level ->
+                _audioLevel.value = level
+            },
             onPhoneTaskRunning = { running ->
                 _phoneTaskRunning.value = running
+
                 if (prefs.isWakeWordEnabled()) {
-                    JarvisForegroundService.updateNotificationState(appContext, taskRunning = running)
+                    JarvisForegroundService.updateNotificationState(
+                        appContext,
+                        taskRunning = running
+                    )
                 }
             },
-            onError = { err -> showTransientError(err) },
-            onSessionFinished = { handleSessionFinished() }
+            onError = { err ->
+                showTransientError(err)
+            },
+            onSessionFinished = {
+                handleSessionFinished()
+            }
         )
+
         activeSession = session
         session.start()
     }
@@ -171,11 +230,17 @@ class JarvisController private constructor(context: Context) {
     private fun handleSessionFinished() {
         micExecutor.execute {
             activeSession = null
+
             _orbState.value = OrbState.STANDBY
             _audioLevel.value = 0f
             _phoneTaskRunning.value = false
+
             if (prefs.isWakeWordEnabled() && hasRecordAudioPermission()) {
-                JarvisForegroundService.updateNotificationState(appContext, taskRunning = false)
+                JarvisForegroundService.updateNotificationState(
+                    appContext,
+                    taskRunning = false
+                )
+
                 wakeWordEngine.start(
                     onWakeDetected = { onWakePhraseDetected() },
                     onError = { err -> showTransientError(err) }
@@ -187,7 +252,9 @@ class JarvisController private constructor(context: Context) {
     private fun showTransientError(message: String) {
         scope.launch {
             errorClearJob?.cancel()
+
             _transientError.value = message.lowercase()
+
             errorClearJob = launch {
                 delay(4_500L)
                 _transientError.value = null
@@ -208,7 +275,9 @@ class JarvisController private constructor(context: Context) {
 
         fun getInstance(context: Context): JarvisController {
             return instance ?: synchronized(this) {
-                instance ?: JarvisController(context.applicationContext).also { instance = it }
+                instance ?: JarvisController(context.applicationContext).also {
+                    instance = it
+                }
             }
         }
     }
